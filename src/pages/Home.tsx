@@ -1,28 +1,15 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
 import { BrandMark } from '../components/Logo'
 import ParishTrend from '../components/ParishTrend'
 import { useAuth } from '../context/AuthContext'
-import { Skeleton, SkeletonChart } from '../components/ui'
+import { Skeleton } from '../components/ui'
 import { useAttendance } from '../hooks/useAttendance'
 import { useParishes } from '../hooks/useParishes'
-import { totalsBySunday } from '../lib/analytics'
-import { AXIS_TICK, CHART, TOOLTIP_STYLE } from '../lib/chartTheme'
 import {
   currentReportingSunday,
-  formatAxis,
   formatSundayLong,
   hasStarted,
-  resolveRange,
   SEASON_START,
 } from '../lib/sundays'
 
@@ -35,11 +22,19 @@ import {
 export default function Home() {
   const { user, isAdmin, role, loading: authLoading } = useAuth()
   const { active, loading } = useParishes()
-  const range = useMemo(() => resolveRange('last8'), [])
+  /*
+   * Only the Sunday being reported on, never a history.
+   *
+   * This page is read by every pastor in the province, so its cost is
+   * (parishes x visitors). Pulling eight Sundays meant eight times that: at 72
+   * parishes a normal Sunday came to roughly 106,000 document reads against the
+   * free plan's 50,000, and reads do not degrade gracefully — they start
+   * failing, on a Sunday morning, mid-submission. One Sunday keeps it flat.
+   */
+  const thisSunday = currentReportingSunday()
+  const range = useMemo(() => ({ from: thisSunday, to: thisSunday }), [thisSunday])
   const { records } = useAttendance(range)
 
-  const series = useMemo(() => totalsBySunday(records, range), [records, range])
-  const thisSunday = currentReportingSunday()
   const started = hasStarted()
 
   const uploaded = useMemo(
@@ -210,60 +205,6 @@ export default function Home() {
         )}
       </section>
 
-      <section className="card p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold text-navy-900">
-            Province-wide attendance, last 8 Sundays
-          </h2>
-          <span className="text-sm text-navy-500">Total submitted each Sunday</span>
-        </div>
-
-        {loading ? (
-          <SkeletonChart className="mt-6 h-64" />
-        ) : (
-          <div className="mt-6 h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={series} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
-                <CartesianGrid stroke={CHART.grid} vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tickFormatter={formatAxis}
-                  tick={AXIS_TICK}
-                  tickLine={false}
-                  axisLine={{ stroke: CHART.grid }}
-                  minTickGap={20}
-                />
-                <YAxis
-                  tick={AXIS_TICK}
-                  tickLine={false}
-                  axisLine={false}
-                  allowDecimals={false}
-                  width={52}
-                />
-                <Tooltip
-                  cursor={{ fill: 'rgba(64, 85, 160, 0.08)' }}
-                  labelFormatter={(v) => formatSundayLong(String(v))}
-                  formatter={(value: number, _n, item) => [
-                    `${value.toLocaleString()} from ${item?.payload?.reporting ?? 0} parishes`,
-                    'In attendance',
-                  ]}
-                  contentStyle={TOOLTIP_STYLE}
-                />
-                <Bar
-                  dataKey="total"
-                  fill={CHART.single}
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={44}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-
-        <p className="mt-4 text-sm text-navy-500">
-          A short bar means returns are still coming in, not that fewer people came.
-        </p>
-      </section>
     </div>
   )
 }

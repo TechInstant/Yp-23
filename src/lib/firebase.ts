@@ -1,7 +1,14 @@
 import { initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check'
 import { getAuth, type Auth } from 'firebase/auth'
-import { getFirestore, type Firestore } from 'firebase/firestore'
+import {
+  CACHE_SIZE_UNLIMITED,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore'
 
 /**
  * A common paste error is to copy the values straight out of the
@@ -102,7 +109,34 @@ if (missingFirebaseConfig.length === 0) {
     }
 
     authInstance = getAuth(appInstance)
-    dbInstance = getFirestore(appInstance)
+
+    /*
+     * Persistent local cache — the single biggest lever on read cost.
+     *
+     * Without it, every page load re-reads every document the page shows, and
+     * this portal is opened by every pastor in the province every Sunday. With
+     * it, Firestore keeps the documents in IndexedDB and re-attaches each
+     * listener with a resume token, so the server sends only what has actually
+     * changed since that browser last looked. A pastor who opens the page,
+     * submits, and refreshes twice pays for the first load and almost nothing
+     * after it.
+     *
+     * The multi-tab manager shares one cache between tabs; the single-tab
+     * default would have a second tab silently fall back to no persistence.
+     */
+    try {
+      dbInstance = initializeFirestore(appInstance, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+          cacheSizeBytes: CACHE_SIZE_UNLIMITED,
+        }),
+      })
+    } catch {
+      // Private browsing, a browser with IndexedDB disabled, or a second call
+      // in development hot-reload. Working without the cache is correct and
+      // merely more expensive, so never let this take the app down.
+      dbInstance = getFirestore(appInstance)
+    }
   } catch (err) {
     initError = err instanceof Error ? err.message : String(err)
   }

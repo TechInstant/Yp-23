@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { useToast } from '../components/Toast'
 import { Alert, Field, SkeletonForm } from '../components/ui'
 import { useParishes } from '../hooks/useParishes'
 import { useSubmissionExceptions } from '../hooks/useSubmissionExceptions'
 import { useSubmissionSettings } from '../hooks/useSubmissionSettings'
+import { celebrate } from '../lib/celebrate'
 import { COLLECTIONS, db } from '../lib/firebase'
 import {
   isWithinCutoff,
@@ -34,9 +36,9 @@ function normalisePhone(raw: string): string {
 
 export default function SubmitAttendance() {
   const { active, loading, error } = useParishes()
+  const toast = useToast()
 
   const [parishId, setParishId] = useState('')
-  const [pastorName, setPastorName] = useState('')
   const [phone, setPhone] = useState('')
   const [date, setDate] = useState(() => todayISO())
   const [attendance, setAttendance] = useState('')
@@ -75,6 +77,18 @@ export default function SubmitAttendance() {
   const canSubmit = allowedDates.length > 0 && beforeCutoff
   const parish = active.find((p) => p.id === parishId) ?? null
 
+  /*
+   * The name this return will be filed under, taken from the parish record
+   * rather than typed.
+   *
+   * It used to be a free-text box, which meant a return could be filed for any
+   * confirmed parish under any name at all — and one already had been, by
+   * somebody other than the pastor who confirmed the parish. The rules enforce
+   * the match now; showing it read-only is what stops an honest pastor tripping
+   * over that rule because they wrote "Pst. John" one week and "John" the next.
+   */
+  const filingPastor = (parish?.pastorName ?? '').trim()
+
   const options = useMemo(
     () => [...active].sort((a, b) => a.name.localeCompare(b.name)),
     [active],
@@ -110,53 +124,60 @@ export default function SubmitAttendance() {
     if (allowedDates.length > 0 && !allowedDates.includes(date)) setDate(allowedDates[0])
   }, [allowedDates, date])
 
+  /**
+   * Every refusal goes to both places: the inline alert, which stays put and can
+   * be re-read, and a toast, which is the part a pastor sees when the button
+   * they just pressed is below the fold on a phone.
+   */
+  function fail(title: string, message: string) {
+    setStatus({ kind: 'error', message })
+    toast.error(title, message)
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
-    if (!parish) return
-
-    // The rules refuse a return for a parish nobody has claimed, so stop here
-    // with an explanation rather than a permission error.
-    if (!parish.pastorName.trim()) {
-      setStatus({
-        kind: 'error',
-        message: `${parish.name} has not been confirmed yet. Confirm the parish first, then file the return.`,
-      })
+    if (!parish) {
+      fail('No parish selected', 'Choose your parish from the list first.')
       return
     }
 
-    if (pastorName.trim().length < 2) {
-      setStatus({ kind: 'error', message: 'Enter the name of the pastor filing this return.' })
+    // The rules refuse a return for a parish nobody has claimed, so stop here
+    // with an explanation rather than a permission error.
+    if (!filingPastor) {
+      fail(
+        'Parish not confirmed',
+        `${parish.name} has not been confirmed yet. Confirm the parish first, then file the return.`,
+      )
       return
     }
 
     const cleanPhone = normalisePhone(phone)
     if (cleanPhone.length < 7 || cleanPhone.length > 25) {
-      setStatus({ kind: 'error', message: 'Enter a reachable phone number.' })
+      fail('Check the phone number', 'Enter a reachable phone number.')
       return
     }
 
     // Checked again at submit time: the form may have been open since before
     // the deadline passed, and the rules would refuse the write anyway.
     if (!isWithinCutoff(closesAtUtcMinutes)) {
-      setStatus({
-        kind: 'error',
-        message: `Returns closed at ${minutesToLabel(cutoffWat)} today. Send your figure to the provincial admin and they will record it for you.`,
-      })
+      fail(
+        `Returns closed at ${minutesToLabel(cutoffWat)}`,
+        'Send your figure to the provincial admin and they will record it for you.',
+      )
       return
     }
 
     if (!allowedDates.includes(date)) {
-      setStatus({
-        kind: 'error',
-        message:
-          'Returns are filed on the Sunday itself. Reload the page, or send your figure to the provincial admin.',
-      })
+      fail(
+        'That Sunday is closed',
+        'Returns are filed on the Sunday itself. Reload the page, or send your figure to the provincial admin.',
+      )
       return
     }
 
     const count = Number(attendance)
     if (!Number.isInteger(count) || count < 0) {
-      setStatus({ kind: 'error', message: 'Attendance must be a whole number, 0 or more.' })
+      fail('Check the figure', 'Attendance must be a whole number, 0 or more.')
       return
     }
 
@@ -165,7 +186,9 @@ export default function SubmitAttendance() {
       await setDoc(doc(db, COLLECTIONS.attendance, `${parish.id}_${date}`), {
         parishId: parish.id,
         parishName: parish.name,
-        pastorName: pastorName.trim(),
+        // Taken from the parish record, never from an input. The rules require
+        // it to match, so anything else here is a write that cannot succeed.
+        pastorName: filingPastor,
         date,
         attendance: count,
         note: note.trim(),
@@ -181,7 +204,7 @@ export default function SubmitAttendance() {
           doc(db, COLLECTIONS.parishContacts, parish.id),
           {
             phone: cleanPhone,
-            pastorName: pastorName.trim(),
+            pastorName: filingPastor,
             lastSeenOn: date,
             updatedAt: serverTimestamp(),
           },
@@ -195,14 +218,27 @@ export default function SubmitAttendance() {
       setAttendance('')
       setNote('')
       setExisting({ attendance: count })
+
+      toast.success(
+        `${parish.name} recorded`,
+        `${count.toLocaleString()} in attendance on ${formatSundayLong(date)}. Thank you.`,
+      )
+      celebrate()
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      setStatus({
-        kind: 'error',
-        message: message.includes('permission')
-          ? `A return for ${parish.name} on ${formatSundayLong(date)} is already on file. Ask the provincial admin to correct it.`
-          : message,
-      })
+      if (message.includes('permission')) {
+        // Two different refusals arrive as the same permission error: a return
+        // already on file for this Sunday, and a name that does not match the
+        // parish record. The pastor is told which one applies to them.
+        fail(
+          'Not saved',
+          existing
+            ? `A return for ${parish.name} on ${formatSundayLong(date)} is already on file. Ask the provincial admin to correct it.`
+            : `${parish.name} is on record as ${filingPastor}. Returns can only be filed under that name — ask the provincial admin if it needs changing.`,
+        )
+      } else {
+        fail('Not saved', message)
+      }
     }
   }
 
@@ -317,16 +353,27 @@ export default function SubmitAttendance() {
         )}
 
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Name of the pastor" required>
-            <input
-              className="input"
-              value={pastorName}
-              onChange={(e) => setPastorName(e.target.value)}
-              placeholder="Your full name"
-              maxLength={120}
-              autoComplete="name"
-              required
-            />
+          {/*
+            Shown, not typed. The pastor of record is set once when the parish is
+            confirmed, and the return must be filed under that name — so there is
+            nothing here for anybody to get wrong, and nothing to fill in with
+            somebody else's name.
+          */}
+          <Field
+            label="Pastor of record"
+            hint={
+              filingPastor
+                ? 'Set when this parish was confirmed. Ask the provincial admin if it needs changing.'
+                : undefined
+            }
+          >
+            <p
+              className={`input flex items-center bg-navy-50 font-medium ${
+                filingPastor ? 'text-navy-800' : 'text-navy-400'
+              }`}
+            >
+              {parish ? filingPastor || 'Not confirmed yet' : 'Select your parish first'}
+            </p>
           </Field>
 
           <Field label="Phone number" required hint="Seen only by provincial admins.">

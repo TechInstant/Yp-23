@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "seed": "node scripts/seed.mjs",
     "make-admin": "node scripts/make-admin.mjs",
-    "gen-sundays": "node scripts/gen-sundays.mjs"
+    "gen-sundays": "node scripts/gen-sundays.mjs",
+    "test:rules": "node scripts/test-rules.mjs"
   },
   "dependencies": {
     "firebase": "^10.14.1",

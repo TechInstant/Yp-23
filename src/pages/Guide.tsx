@@ -42,8 +42,9 @@ export default function Guide() {
           parish and how to reach you. If your parish is not in the list, switch to "My parish is not listed" and register it. The province will approve it.
         </p>
         <Callout>
-          A parish can only be confirmed once. If someone has already confirmed yours by mistake,
-          ask the province to correct it.
+          The name you enter here becomes the pastor of record, and every return your parish files
+          is filed under it. A parish can only be confirmed once. If someone has already confirmed
+          yours, or the name is wrong, ask the province to correct it.
         </Callout>
       </Step>
 
@@ -53,13 +54,14 @@ export default function Guide() {
           <Link to="/submit" className="font-medium text-navy-800 underline">
             Submit attendance
           </Link>{' '}
-          and fill in four things: your parish, your name, your phone number, and the total number
-          of people present.
+          and fill in three things: your parish, your phone number, and the total number of people
+          present.
         </p>
         <p>
-          The Sunday is filled in for you, so you cannot pick the wrong date. Add a note if
-          something unusual happened, like a convention or a joint service, so the province reads
-          the figure correctly.
+          Your name is filled in from the parish record and cannot be typed over, so a return is
+          always filed under the pastor of record. The Sunday is filled in for you too, so you
+          cannot pick the wrong date. Add a note if something unusual happened, like a convention
+          or a joint service, so the province reads the figure correctly.
         </p>
         <Callout tone="warning">
           <strong>The form only opens on Sundays.</strong> It is not available on Monday or during
@@ -101,6 +103,11 @@ export default function Guide() {
           </Faq>
           <Faq q="Somebody else already submitted for my parish.">
             Tell the province. They can remove that return so the right figure can be filed.
+          </Faq>
+          <Faq q="The name shown on the form is not mine.">
+            That is the pastor of record, set when the parish was confirmed, and returns can only
+            be filed under it. If the parish has changed hands or the wrong name was entered, ask
+            the province to update the parish record — then the form will show yours.
           </Faq>
           <Faq q="Do I need a password?">
             No. Only province executives sign in. Pastors submit without an account.

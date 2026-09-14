@@ -67,7 +67,7 @@ export default function ParishesAdmin() {
   const unconfirmedCount = parishes.filter(
     (p) =>
       p.status !== 'archived' &&
-      !(contacts[p.id]?.pastorName || p.pastorName || '').trim(),
+      !(p.pastorName || contacts[p.id]?.pastorName || '').trim(),
   ).length
 
   const filtered = useMemo(() => {
@@ -75,7 +75,7 @@ export default function ParishesAdmin() {
     return parishes
       .filter((p) => {
         if (status && p.status !== status) return false
-        if (onlyUnconfirmed && (contacts[p.id]?.pastorName || p.pastorName || '').trim()) return false
+        if (onlyUnconfirmed && (p.pastorName || contacts[p.id]?.pastorName || '').trim()) return false
         if (!needle) return true
         return `${p.name} ${p.pastorName} ${phones[p.id] ?? ''}`.toLowerCase().includes(needle)
       })
@@ -92,7 +92,7 @@ export default function ParishesAdmin() {
   function openEdit(parish: Parish) {
     setDraft({
       name: parish.name,
-      pastorName: contacts[parish.id]?.pastorName || parish.pastorName || '',
+      pastorName: parish.pastorName || contacts[parish.id]?.pastorName || '',
       phone: phones[parish.id] ?? '',
       status: parish.status,
     })
@@ -321,7 +321,7 @@ export default function ParishesAdmin() {
       toCsv(
         filtered.map((p) => ({
           name: p.name,
-          pastorName: contacts[p.id]?.pastorName || p.pastorName || '',
+          pastorName: p.pastorName || contacts[p.id]?.pastorName || '',
           phone: phones[p.id] ?? '',
           status: p.status,
         })),
@@ -581,7 +581,7 @@ export default function ParishesAdmin() {
 
                 <div className="mt-2 text-sm">
                   <p className="text-navy-600">
-                    {contacts[p.id]?.pastorName || p.pastorName || (
+                    {p.pastorName || contacts[p.id]?.pastorName || (
                       <span className="italic text-navy-400">Not confirmed</span>
                     )}
                   </p>
@@ -667,7 +667,7 @@ export default function ParishesAdmin() {
                     </Link>
                   </td>
                   <td className="td">
-                    {contacts[p.id]?.pastorName || p.pastorName || (
+                    {p.pastorName || contacts[p.id]?.pastorName || (
                       <span className="italic text-navy-300">Not confirmed</span>
                     )}
                   </td>

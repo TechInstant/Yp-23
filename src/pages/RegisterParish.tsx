@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { addDoc, collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
+import { useToast } from '../components/Toast'
 import { Alert, Field, SkeletonForm } from '../components/ui'
 import { useParishes } from '../hooks/useParishes'
 import { findNameClash } from '../lib/parishName'
@@ -23,6 +24,7 @@ function normalisePhone(raw: string): string {
 
 export default function RegisterParish() {
   const { parishes, loading } = useParishes()
+  const toast = useToast()
 
   const [mode, setMode] = useState<'confirm' | 'new'>('confirm')
   const [parishId, setParishId] = useState('')
@@ -76,7 +78,12 @@ export default function RegisterParish() {
       found.phone = 'Enter a reachable phone number.'
 
     setErrors(found)
-    if (Object.keys(found).length > 0) return
+    if (Object.keys(found).length > 0) {
+      // The field errors are already on screen, but on a phone the first one can
+      // be a scroll above the button that was just pressed.
+      toast.error('Check the form', Object.values(found)[0])
+      return
+    }
 
     setSaving(true)
     try {
@@ -117,17 +124,23 @@ export default function RegisterParish() {
       )
 
       setSaved(label)
+      toast.success(
+        mode === 'confirm' ? `${label} confirmed` : `${label} sent for approval`,
+        mode === 'confirm'
+          ? 'You can file this parish’s return each Sunday. Returns are filed under this name.'
+          : 'The province will approve it, then it appears on the attendance form.',
+      )
       setPastorName('')
       setPhone('')
       setParishId('')
       setNewName('')
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      setFailure(
-        message.includes('permission')
-          ? 'That could not be saved. Ask the provincial admin to update the details.'
-          : message,
-      )
+      const text = message.includes('permission')
+        ? 'That could not be saved. Ask the provincial admin to update the details.'
+        : message
+      setFailure(text)
+      toast.error('Could not save', text)
     } finally {
       setSaving(false)
     }

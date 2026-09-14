@@ -40,9 +40,10 @@ export default function Pastors() {
       .map((p) => ({
         parish: p,
         phone: phones[p.id] ?? '',
-        // The name a pastor typed most recently beats whatever the directory
-        // holds — people move on, and the contact card is refreshed weekly.
-        pastorName: contacts[p.id]?.pastorName || p.pastorName || '',
+        // The parish record is the authority: returns can only be filed
+        // under the name it holds, so the contact card is a fallback for rows
+        // written before that rule existed.
+        pastorName: p.pastorName || contacts[p.id]?.pastorName || '',
         reported: reportedThisSunday.has(p.id),
         lastSeen: lastSeen.get(p.id) ?? null,
       }))

@@ -10,14 +10,20 @@ rules_version = '2';
 //                        (self-registration, forced to status "pending"), public
 //                        update of pastorName only, admin-only delete.
 //                        NO phone number here.
-//   parishContacts/{id}  phone number + the filing pastor's name. Public write
-//                        in a narrow shape, refreshed by every return.
-//                        Admin-only read.
+//   parishContacts/{id}  phone number + the pastor of record. Public write in a
+//                        narrow shape, refreshed by every return, but the name
+//                        must match the parish record. Admin-only read.
 //   attendance/{id}      public read, public create, admin-only update/delete.
 //                        The doc id is "{parishId}_{YYYY-MM-DD}", so a second
 //                        submission for the same Sunday collides with the first
 //                        instead of silently duplicating the parish in the
-//                        charts.
+//                        charts. A public return must carry the name the parish
+//                        was confirmed with — see filedByPastorOnRecord.
+//
+// Changes here are testable without deploying: `npm run test:rules` compiles
+// this file and runs scripts/test-rules.mjs against it. Use it. A rules
+// expression that throws denies the write, and the way that surfaces is seventy
+// parishes unable to file on a Sunday.
 //   admins/{uid}         the allow-list. Written from the Firebase console or
 //                        scripts/make-admin.mjs only — never from a client.
 //                        Creating the first admin in the console works because
@@ -89,18 +95,28 @@ service cloud.firestore {
     /**
      * Returns may only be filed on the Sunday they are for.
      *
-     * Rules have no weekday function, so "must be a Sunday" cannot be tested
-     * directly. Requiring the submitted date to equal the date of the request
-     * achieves it exactly: the date is already constrained to the Sunday list
-     * by isTrackedSunday, so if it also equals today, today is that Sunday.
-     * Filing on Monday for yesterday now fails, which is what the province
-     * asked for.
+     * isToday pins the submitted date to the date of the request, so a return
+     * can only ever be filed for the day it is filed on — no back-filling on
+     * Monday for yesterday.
      *
-     * Admins are exempt, so a parish that phones its figure in during the week
-     * can still be recorded on its behalf.
+     * That alone is NOT "Sundays only", which is what this used to claim.
+     * isTrackedSunday checks the shape and the range of the date, not the
+     * weekday, so the pair of them happily accepted a return dated Tuesday and
+     * filed on that Tuesday. Nothing surfaced it, because the client drops
+     * non-Sundays when it reads — the row simply sat in the collection.
+     * isSundayToday closes it properly.
+     *
+     * Admins are exempt from both, so a parish that phones its figure in during
+     * the week can still be recorded on its behalf.
      */
     function isToday(d) {
       return d == todayString();
+    }
+
+    /** True only if the request itself is happening on a Sunday, UTC. */
+    function isSundayToday() {
+      // Rules number the week 1 (Monday) through 7 (Sunday).
+      return request.time.dayOfWeek() == 7;
     }
 
     /**
@@ -118,6 +134,47 @@ service cloud.firestore {
 
     function beforeCutoff() {
       return (request.time.hours() * 60 + request.time.minutes()) <= submissionCutoff();
+    }
+
+    /** The pastor's name on a parish record, or '' if it has none. */
+    function pastorOnRecord(parishId) {
+      let path = /databases/$(database)/documents/parishes/$(parishId);
+      return exists(path) ? get(path).data.get('pastorName', '') : '';
+    }
+
+    /**
+     * Two names that refer to the same person.
+     *
+     * Case and outer spacing are ignored, because a phone keyboard capitalises
+     * and a paste carries a trailing space. Nothing else is normalised: the
+     * whole point is that two different names stay different, so no amount of
+     * punctuation-stripping cleverness is wanted here.
+     *
+     * Only lower() and trim() are used, both of which this rules file already
+     * relies on elsewhere. A rules expression that throws denies the write, so
+     * the attendance form is the wrong place to try an untested string function.
+     */
+    function sameName(a, b) {
+      return a is string && b is string && a.lower().trim() == b.lower().trim();
+    }
+
+    /**
+     * A return must be filed under the name the parish was confirmed with.
+     *
+     * The submission form is public and used to take the filing pastor's name as
+     * free text, so anybody could file for any confirmed parish under any name
+     * they liked — and one parish was already on record with a return filed by
+     * somebody other than the pastor who confirmed it. The name is now pinned to
+     * the parish record, which only the pastor (once) or a super admin can set.
+     *
+     * Admins are exempt, above, because recording a figure phoned in during the
+     * week is routine provincial work.
+     */
+    function filedByPastorOnRecord(parishId, submitted) {
+      let onRecord = pastorOnRecord(parishId);
+      // A parish nobody has claimed cannot file at all: until a pastor puts
+      // their name against it, no one is accountable for the figure.
+      return onRecord.trim().size() >= 2 && sameName(submitted, onRecord);
     }
 
     /**
@@ -274,6 +331,16 @@ service cloud.firestore {
       // and an admin can correct it — whereas locking it to write-once would
       // freeze the directory the first time a pastor filed a return.
       function validContact() {
+        // Once the parish has been confirmed, the contact card must carry that
+        // same pastor. Leaving this open would have made the name lock on
+        // attendance cosmetic: the Pastors page reads this card, so anyone able
+        // to rewrite it could still put a different name in front of the
+        // province.
+        //
+        // An unconfirmed parish has no name to disagree with, and this write is
+        // usually part of the confirmation itself — the registration form saves
+        // the parish record first, then this.
+        let onRecord = pastorOnRecord(parishId);
         return incoming().keys().hasOnly([
                  'phone', 'pastorName', 'lastSeenOn', 'createdAt', 'updatedAt'
                ])
@@ -282,7 +349,8 @@ service cloud.firestore {
                && incoming().phone.size() <= 25
                && incoming().pastorName is string
                && incoming().pastorName.size() >= 2
-               && incoming().pastorName.size() <= 120;
+               && incoming().pastorName.size() <= 120
+               && (onRecord.trim().size() == 0 || sameName(incoming().pastorName, onRecord));
       }
 
       allow create: if isAdmin() || validContact();
@@ -370,19 +438,23 @@ service cloud.firestore {
                            'attendance', 'note', 'source', 'createdAt', 'updatedAt'
                          ])
                       && exists(/databases/$(database)/documents/parishes/$(incoming().parishId))
-                      // The parish must have been confirmed first. Until a
-                      // pastor puts their name against it, nobody knows who is
-                      // filing, and a return with no one accountable for it is
-                      // worth less than no return at all.
-                      && get(/databases/$(database)/documents/parishes/$(incoming().parishId))
-                           .data.get('pastorName', '').trim().size() >= 2
+                      // The parish must have been confirmed first, AND the
+                      // return must carry that same pastor's name. Both live in
+                      // one check because they are one question: is the person
+                      // filing this the person the province holds responsible
+                      // for the parish?
+                      && filedByPastorOnRecord(incoming().parishId, incoming().pastorName)
                       && isTrackedSunday(incoming().date)
                       // On the Sunday itself — unless a super admin has opened
                       // that exact Sunday for that exact parish. The exception
                       // document carries the same id as this record, so it
                       // cannot unlock a different parish or a different week.
+                      //
+                      // The weekday test applies only to the ordinary path. An
+                      // exception exists precisely so a parish can file a Sunday
+                      // it missed, which by definition happens on some other day.
                       && (
-                        isToday(incoming().date)
+                        (isToday(incoming().date) && isSundayToday())
                         || exists(/databases/$(database)/documents/submissionExceptions/$(recordId))
                       )
                       // Past the province's cut-off, the day is closed. Admins

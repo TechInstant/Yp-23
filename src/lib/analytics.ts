@@ -306,8 +306,12 @@ export function headline(
     activeParishes: active.length,
     averageAttendance: records.length ? Math.round(totalAttendance / records.length) : 0,
     totalReturns: records.length,
-    growing: growth.filter((g) => (g.changePct ?? 0) > 0).length,
-    declining: growth.filter((g) => (g.changePct ?? 0) < 0).length,
+    // Counted through the same band the grid and every parish page use.
+    // Counting any positive number as growth put a parish at +1.5% in the
+    // "growing" tile while the grid a few hundred pixels below called it
+    // steady — two numbers on one screen disagreeing on every load.
+    growing: growth.filter((g) => verdictFor(g.changePct) === 'growing').length,
+    declining: growth.filter((g) => verdictFor(g.changePct) === 'declining').length,
   }
 }
 

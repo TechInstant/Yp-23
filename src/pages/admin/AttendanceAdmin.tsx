@@ -46,12 +46,21 @@ export default function AttendanceAdmin() {
   const total = filtered.reduce((s, r) => s + r.attendance, 0)
 
 
-  async function saveEdit(value: number, note: string) {
+  async function saveEdit(raw: string, note: string) {
     if (!editing) return
-    // Number('') is 0, so clearing the box and pressing Save would store a
-    // real-looking zero attendance that is indistinguishable from an empty
-    // service — and drag the parish's average down for the rest of the season.
-    if (!Number.isInteger(value) || value < 0) {
+    /*
+     * The raw text is checked, not the parsed number.
+     *
+     * Number('') is 0, which is a whole number and is not negative, so a guard
+     * on the parsed value passes an empty box straight through and stores a
+     * real-looking zero — indistinguishable from a service nobody attended, and
+     * it would drag that parish's average down for the rest of the season. The
+     * CSV import already checked the text for exactly this reason; this path
+     * did not.
+     */
+    const trimmed = raw.trim()
+    const value = Number(trimmed)
+    if (trimmed === '' || !Number.isInteger(value) || value < 0) {
       setMessage({ tone: 'error', text: 'Enter the attendance as a whole number, 0 or more.' })
       return
     }
@@ -117,9 +126,21 @@ export default function AttendanceAdmin() {
         else valid.push({ parish, date, count, note: (row.note ?? '').trim() })
       }
 
-      for (let i = 0; i < valid.length; i += 400) {
+      /*
+       * Rows for a Sunday a parish has already filed are dropped, not merged.
+       *
+       * A merge-set on an existing document counts as an *update* in the rules,
+       * and updating a return is super-admin only. A single such row would
+       * reject the whole writeBatch atomically — so re-importing a mostly-new
+       * sheet imported nothing at all and reported a bare permissions error.
+       */
+      const existingIds = new Set(records.map((r) => r.id))
+      const already = valid.filter((v) => existingIds.has(`${v.parish.id}_${v.date}`))
+      const fresh = valid.filter((v) => !existingIds.has(`${v.parish.id}_${v.date}`))
+
+      for (let i = 0; i < fresh.length; i += 400) {
         const batch = writeBatch(db)
-        for (const v of valid.slice(i, i + 400)) {
+        for (const v of fresh.slice(i, i + 400)) {
           batch.set(
             doc(db, COLLECTIONS.attendance, `${v.parish.id}_${v.date}`),
             {
@@ -142,7 +163,10 @@ export default function AttendanceAdmin() {
       setMessage({
         tone: rejected.length > 0 ? 'error' : 'success',
         text:
-          `Imported ${valid.length} return${valid.length === 1 ? '' : 's'}.` +
+          `Imported ${fresh.length} return${fresh.length === 1 ? '' : 's'}.` +
+          (already.length
+            ? ` Skipped ${already.length} already on file — a super admin can correct those one at a time.`
+            : '') +
           (rejected.length
             ? ` Rejected ${rejected.length}: ${rejected.slice(0, 5).join('; ')}${
                 rejected.length > 5 ? '…' : ''
@@ -380,6 +404,8 @@ export default function AttendanceAdmin() {
       <AddModal
         open={adding}
         parishes={active}
+        existingIds={new Set(records.map((r) => r.id))}
+        canOverwrite={isSuperAdmin}
         onClose={() => setAdding(false)}
         onSaved={(text) => {
           setMessage({ tone: 'success', text })
@@ -398,7 +424,8 @@ function EditModal({
 }: {
   record: AttendanceRecord | null
   onClose: () => void
-  onSave: (value: number, note: string) => Promise<void>
+  /** Raw field text: an empty box must be distinguishable from a typed 0. */
+  onSave: (raw: string, note: string) => Promise<void>
 }) {
   const [value, setValue] = useState('')
   const [note, setNote] = useState('')
@@ -431,7 +458,7 @@ function EditModal({
             disabled={busy}
             onClick={async () => {
               setBusy(true)
-              await onSave(Number(value), note.trim())
+              await onSave(value, note.trim())
               setBusy(false)
             }}
           >
@@ -466,12 +493,18 @@ function EditModal({
 function AddModal({
   open,
   parishes,
+  existingIds,
+  canOverwrite,
   onClose,
   onSaved,
   onError,
 }: {
   open: boolean
   parishes: Parish[]
+  /** Ids of returns already on file, so an overwrite can be caught early. */
+  existingIds: Set<string>
+  /** Only a super admin may overwrite an existing return. */
+  canOverwrite: boolean
   onClose: () => void
   onSaved: (text: string) => void
   onError: (text: string) => void
@@ -498,11 +531,23 @@ function AddModal({
       )
       return
     }
-    const count = Number(value)
-    if (!Number.isInteger(count) || count < 0) {
+    const trimmed = value.trim()
+    const count = Number(trimmed)
+    if (trimmed === '' || !Number.isInteger(count) || count < 0) {
       onError('Attendance must be a whole number, 0 or more.')
       return
     }
+
+    // Overwriting an existing return is an *update* in the rules, which only a
+    // super admin may do. Say so plainly rather than letting Firebase return a
+    // bare permissions error after the form is filled in.
+    if (existingIds.has(`${parish.id}_${date}`) && !canOverwrite) {
+      onError(
+        `${parish.name} has already filed for ${formatSundayLong(date)}. Only a super admin can change a return that is already on file.`,
+      )
+      return
+    }
+
     setBusy(true)
     try {
       // Admin writes overwrite deliberately: this is the correction path for a

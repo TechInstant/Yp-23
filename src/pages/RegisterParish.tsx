@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { addDoc, collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
 import { Alert, Field, SkeletonForm } from '../components/ui'
 import { useParishes } from '../hooks/useParishes'
+import { findNameClash } from '../lib/parishName'
 import { COLLECTIONS, db } from '../lib/firebase'
 
 /**
@@ -42,10 +43,6 @@ export default function RegisterParish() {
     [parishes],
   )
 
-  const existingNames = useMemo(
-    () => new Set(parishes.map((p) => p.name.trim().toUpperCase())),
-    [parishes],
-  )
 
   const selected = parishes.find((p) => p.id === parishId) ?? null
   // A parish is confirmed once a pastor's name is on it. The rules refuse a
@@ -64,8 +61,14 @@ export default function RegisterParish() {
         found.parish = `${selected?.name} has already been confirmed by ${selected?.pastorName}. Ask the province to change it.`
     } else {
       if (newName.trim().length < 2) found.name = 'Enter the parish name.'
-      else if (existingNames.has(newName.trim().toUpperCase()))
-        found.name = 'That parish is already listed — find it under “Confirm your parish”.'
+      else {
+        // Exact matching let "COMFORTER PARISH" through when "COMFORTER" was
+        // already in the directory, leaving a duplicate nobody ever filed for.
+        const clash = findNameClash(newName, parishes)
+        if (clash) {
+          found.name = `${clash.name} is already listed. Choose "Confirm your parish" above and pick it, rather than adding it again.`
+        }
+      }
     }
     if (pastorName.trim().length < 2) found.pastorName = 'Enter your full name.'
     const cleanPhone = normalisePhone(phone)

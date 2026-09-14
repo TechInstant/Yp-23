@@ -1,4 +1,5 @@
 import type { AttendanceRecord, Parish } from '../types'
+import { STEADY_BAND_PCT } from './analytics'
 import { allSundays, todayISO } from './sundays'
 
 /**
@@ -126,12 +127,14 @@ export function attentionList(
 
     // Same measure as the rest of the dashboard, so a parish can never be
     // "growing" in one panel and flagged as dropping in another.
+    let stillAhead = false
     if (values.length >= 2) {
       const w = Math.max(1, Math.min(4, Math.floor(values.length / 2)))
       const opening = mean(values.slice(0, w))
       const recent = mean(values.slice(-w))
       const pct = opening > 0 ? ((recent - opening) / opening) * 100 : 0
 
+      stillAhead = pct > STEADY_BAND_PCT
       if (pct <= STEEP_DROP_PCT) {
         out.push({
           parishId: parish.id,
@@ -145,8 +148,13 @@ export function attentionList(
       }
     }
 
+    // A streak is only worth reporting if the parish is not, on the measure
+    // every other panel uses, still ahead of where it started. Values like
+    // [50,60,100,95,90,85] fall three weeks running yet sit +29% on opening
+    // form: flagging that as trouble while the grid colours it green loses the
+    // reader's trust in both.
     const run = trailingFallingRun(values)
-    if (run >= STREAK_LENGTH) {
+    if (run >= STREAK_LENGTH && !stillAhead) {
       const from = values[values.length - 1 - run]
       out.push({
         parishId: parish.id,

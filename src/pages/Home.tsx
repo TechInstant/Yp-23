@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { BrandMark } from '../components/Logo'
 import ParishTrend from '../components/ParishTrend'
 import { useAuth } from '../context/AuthContext'
-import { Skeleton } from '../components/ui'
+import { Alert, Skeleton } from '../components/ui'
 import { useAttendance } from '../hooks/useAttendance'
 import { useParishes } from '../hooks/useParishes'
 import {
@@ -21,7 +21,7 @@ import {
  */
 export default function Home() {
   const { user, isAdmin, role, loading: authLoading } = useAuth()
-  const { active, loading } = useParishes()
+  const { active, loading: parishesLoading } = useParishes()
   /*
    * Only the Sunday being reported on, never a history.
    *
@@ -33,7 +33,17 @@ export default function Home() {
    */
   const thisSunday = currentReportingSunday()
   const range = useMemo(() => ({ from: thisSunday, to: thisSunday }), [thisSunday])
-  const { records } = useAttendance(range)
+  const { records, loading: recordsLoading, error: recordsError } = useAttendance(range)
+
+  /*
+   * Both reads have to land before this page can say anything true.
+   *
+   * Only the parish load was being watched, so while attendance was still in
+   * flight the page stated "0 uploaded" and "No parish has uploaded for this
+   * Sunday yet" — and if the read failed outright, it kept saying that, to
+   * every pastor in the province, with no error anywhere on screen.
+   */
+  const loading = parishesLoading || recordsLoading
 
   const started = hasStarted()
 
@@ -141,6 +151,13 @@ export default function Home() {
       </section>
 
       <ParishTrend parishes={active} />
+
+      {recordsError && (
+        <Alert tone="error" title="Could not load this Sunday's returns">
+          The list below may be incomplete. Reload the page, and tell the province if it keeps
+          happening.
+        </Alert>
+      )}
 
       <section className="card p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

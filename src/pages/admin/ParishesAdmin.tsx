@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useParishContacts } from '../../hooks/useParishContacts'
 import { useParishes } from '../../hooks/useParishes'
 import { downloadCsv, parseCsv, toCsv } from '../../lib/csv'
+import { duplicateGroups } from '../../lib/parishName'
 import { COLLECTIONS, db } from '../../lib/firebase'
 import { whatsappNumber } from '../../lib/phone'
 import type { Parish, ParishStatus } from '../../types'
@@ -46,6 +47,19 @@ export default function ParishesAdmin() {
   const fileInput = useRef<HTMLInputElement>(null)
 
   const pendingCount = parishes.filter((p) => p.status === 'pending').length
+
+  /*
+   * Parishes that look like the same church listed twice.
+   *
+   * A duplicate is quietly expensive: it never gets confirmed, never files, and
+   * so sits in "yet to submit" every Sunday making the province's reporting rate
+   * look worse than it is. Archived entries are left out — an archived duplicate
+   * has already been dealt with.
+   */
+  const duplicates = useMemo(
+    () => duplicateGroups(parishes.filter((p) => p.status !== 'archived')),
+    [parishes],
+  )
 
   // Unconfirmed parishes cannot file at all, so this is the number that
   // actually needs chasing before a Sunday. Archived ones are excluded: they
@@ -453,6 +467,41 @@ export default function ParishesAdmin() {
       </header>
 
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
+
+      {duplicates.length > 0 && (
+        <Alert
+          tone="warning"
+          title={`${duplicates.length} parish${duplicates.length === 1 ? '' : 'es'} may be listed twice`}
+        >
+          <p>
+            These look like the same church under two names. A duplicate never gets confirmed and
+            never files, so it sits in &ldquo;yet to submit&rdquo; every Sunday and makes the
+            province&apos;s reporting look worse than it is.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {duplicates.map((group) => (
+              <li key={group.map((p) => p.id).join('-')} className="flex flex-wrap gap-2">
+                {group.map((p) => (
+                  <Link
+                    key={p.id}
+                    to={`/admin/parishes/${p.id}`}
+                    className="rounded border border-gold-300 bg-white px-2 py-1 text-xs font-semibold text-navy-800 hover:underline"
+                  >
+                    {p.name}
+                    <span className="ml-1.5 font-normal text-navy-500">
+                      {p.pastorName.trim() ? 'confirmed' : 'not confirmed'}
+                    </span>
+                  </Link>
+                ))}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3">
+            Keep the one with the returns against it and archive the other. Deleting is only safe
+            for a duplicate that has never filed.
+          </p>
+        </Alert>
+      )}
 
       <div className="grid gap-3 sm:flex sm:items-center">
         <input

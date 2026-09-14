@@ -325,3 +325,33 @@ function mean(values: number[]): number {
   if (values.length === 0) return 0
   return values.reduce((s, v) => s + v, 0) / values.length
 }
+
+/**
+ * The band inside which a change is called steady rather than growth or decline.
+ *
+ * Two percent of a congregation of eighty is under two people. Announcing that
+ * as growth teaches everyone to ignore the verdict, so anything inside ±3% is
+ * reported as holding steady.
+ *
+ * Defined once because five screens render this judgement — the dashboard
+ * verdict, the parish grid, a parish's own page, the admin parish record and
+ * the public trend. A parish reading "growing" on its own page while the
+ * province reads "steady" would undermine both.
+ */
+export const STEADY_BAND_PCT = 3
+
+export type Verdict = 'growing' | 'declining' | 'steady' | 'unknown'
+
+export function verdictFor(changePct: number | null | undefined): Verdict {
+  if (changePct === null || changePct === undefined) return 'unknown'
+  if (changePct > STEADY_BAND_PCT) return 'growing'
+  if (changePct < -STEADY_BAND_PCT) return 'declining'
+  return 'steady'
+}
+
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  growing: 'Growing',
+  declining: 'Declining',
+  steady: 'Holding steady',
+  unknown: 'Not enough returns',
+}

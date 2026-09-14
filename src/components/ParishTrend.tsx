@@ -12,7 +12,7 @@ import {
 } from 'recharts'
 import { SkeletonChart, SkeletonTiles } from './ui'
 import { useIsNarrow } from '../hooks/useIsNarrow'
-import { parishSeries } from '../lib/analytics'
+import { parishSeries, verdictFor } from '../lib/analytics'
 import { AXIS_TICK, CHART, TOOLTIP_STYLE } from '../lib/chartTheme'
 import { COLLECTIONS, db } from '../lib/firebase'
 import { formatAxis, formatSundayLong } from '../lib/sundays'
@@ -95,9 +95,12 @@ export default function ParishTrend({ parishes }: { parishes: Parish[] }) {
     const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length
     const opening = mean(values.slice(0, window))
     const recent = mean(values.slice(-window))
+    const last = series[series.length - 1]
     return {
       returns: values.length,
       latest: values[values.length - 1],
+      lastChange: last?.change ?? null,
+      lastChangePct: last?.changePct ?? null,
       average: Math.round(mean(values)),
       best: Math.max(...values),
       opening: Math.round(opening),
@@ -145,7 +148,16 @@ export default function ParishTrend({ parishes }: { parishes: Parish[] }) {
           </div>
 
           <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Latest Sunday" value={summary.latest.toLocaleString()} />
+            <Stat
+              label="Latest Sunday"
+              value={summary.latest.toLocaleString()}
+              delta={summary.lastChangePct}
+              note={
+                summary.lastChange === null
+                  ? 'first return'
+                  : `${summary.lastChange >= 0 ? '+' : ''}${summary.lastChange} on last Sunday`
+              }
+            />
             <Stat label="Your average" value={summary.average.toLocaleString()} />
             <Stat label="Your best" value={summary.best.toLocaleString()} />
             <Stat label="Returns filed" value={String(summary.returns)} />
@@ -213,11 +225,41 @@ export default function ParishTrend({ parishes }: { parishes: Parish[] }) {
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({
+  label,
+  value,
+  delta,
+  note,
+}: {
+  label: string
+  value: string
+  /** Sunday-on-Sunday move, when there is a previous return to compare with. */
+  delta?: number | null
+  note?: string
+}) {
+  const tone =
+    delta === null || delta === undefined
+      ? 'text-navy-400'
+      : delta > 0
+        ? 'text-[#1B57A5]'
+        : delta < 0
+          ? 'text-[#C0392B]'
+          : 'text-navy-400'
+
   return (
     <div className="min-w-0 rounded-lg border border-navy-100 px-3 py-2.5">
       <dt className="text-[11px] font-semibold uppercase tracking-wide text-navy-500">{label}</dt>
       <dd className="mt-0.5 text-xl font-bold tabular-nums text-navy-900">{value}</dd>
+      {(delta !== null && delta !== undefined) || note ? (
+        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px]">
+          {delta !== null && delta !== undefined && (
+            <span className={`font-semibold tabular-nums ${tone}`}>
+              {delta > 0 ? '▲' : delta < 0 ? '▼' : '■'} {Math.abs(delta).toFixed(1)}%
+            </span>
+          )}
+          {note && <span className="text-navy-400">{note}</span>}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -244,8 +286,9 @@ function Verdict({
     )
   }
 
-  const growing = changePct > 3
-  const declining = changePct < -3
+  const verdict = verdictFor(changePct)
+  const growing = verdict === 'growing'
+  const declining = verdict === 'declining'
   const tone = growing
     ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
     : declining

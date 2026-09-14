@@ -15,7 +15,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Alert, SkeletonChart, SkeletonTiles, StatTile } from '../../components/ui'
+import AttentionList from '../../components/AttentionList'
+import DashboardVerdict from '../../components/DashboardVerdict'
+import ParishSparkGrid from '../../components/ParishSparkGrid'
+import { Alert, SkeletonChart, SkeletonTiles } from '../../components/ui'
+import { useParishContacts } from '../../hooks/useParishContacts'
+import { attentionList, seriesByParish } from '../../lib/attention'
 import { useAttendance } from '../../hooks/useAttendance'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { useParishes } from '../../hooks/useParishes'
@@ -74,12 +79,18 @@ export default function Dashboard() {
   }, [])
 
   const { records: remittanceRecords } = useAttendance(remittanceRange)
+  const { contacts } = useParishContacts()
 
   const remittance = useMemo(() => {
     const closed = closedPeriods().slice(-18)
     if (closed.length === 0) return []
     return totalsByRemittance(remittanceRecords, closed)
   }, [remittanceRecords])
+
+  // The call list reads the whole parish list, not just those with returns —
+  // a parish that has never filed is exactly the one worth chasing.
+  const attention = useMemo(() => attentionList(records, parishes), [records, parishes])
+  const parishSeriesMap = useMemo(() => seriesByParish(records), [records])
 
   const ranked = useMemo(
     () =>
@@ -205,39 +216,13 @@ export default function Dashboard() {
         </Alert>
       ) : (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile
-              label="Latest Sunday total"
-              value={stats.latestTotal.toLocaleString()}
-              trend={stats.weekOnWeekPct}
-              hint={
-                stats.previousSunday
-                  ? `vs ${formatSunday(stats.previousSunday)}`
-                  : stats.latestSunday
-                    ? formatSunday(stats.latestSunday)
-                    : undefined
-              }
-            />
-            <StatTile
-              label="Parishes reporting"
-              value={`${stats.reportingParishes}/${stats.activeParishes}`}
-              hint={
-                stats.latestSunday
-                  ? `on ${formatSunday(stats.latestSunday)}`
-                  : 'no Sunday reported yet'
-              }
-            />
-            <StatTile
-              label="Average per return"
-              value={stats.averageAttendance.toLocaleString()}
-              hint={`${stats.totalReturns} returns in range`}
-            />
-            <StatTile
-              label="Growing vs declining"
-              value={`${stats.growing} / ${stats.declining}`}
-              hint="parishes, recent average vs opening average"
-            />
-          </section>
+          {/* Answer, then action, then evidence. The charts below are for
+              whoever wants to check the working; most readers need these three. */}
+          <DashboardVerdict stats={stats} remittance={remittance} />
+
+          <AttentionList items={attention} contacts={contacts} />
+
+          <ParishSparkGrid parishes={active} growth={growth} series={parishSeriesMap} />
 
           {view === 'sundays' ? (
             <>

@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts'
 import { Alert, SkeletonChart, SkeletonTiles, StatTile, StatusBadge } from '../../components/ui'
-import { parishSeries } from '../../lib/analytics'
+import { parishSeries, verdictFor, VERDICT_LABEL } from '../../lib/analytics'
 import { useParishContacts } from '../../hooks/useParishContacts'
 import { useParishes } from '../../hooks/useParishes'
 import { AXIS_TICK, CHART, TOOLTIP_STYLE } from '../../lib/chartTheme'
@@ -382,9 +382,10 @@ function Verdict({
   }
 
   const people = recentAverage - openingAverage
-  const tone = changePct > 3 ? 'success' : changePct < -3 ? 'error' : 'warning'
+  const verdict = verdictFor(changePct)
+  const tone = verdict === 'growing' ? 'success' : verdict === 'declining' ? 'error' : 'warning'
   const headline =
-    changePct > 3 ? 'Growing' : changePct < -3 ? 'Declining' : 'Holding steady'
+    VERDICT_LABEL[verdict]
 
   return (
     <Alert

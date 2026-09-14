@@ -63,29 +63,35 @@ export default function Dashboard() {
   const growth = useMemo(() => parishGrowth(records, active), [records, active])
   const stats = useMemo(() => headline(records, parishes, growth), [records, parishes, growth])
 
-  // Remittance is collated across whole periods, so it is scoped to periods
-  // rather than to the Sunday range picker.
-  //
-  // Bounded to the last 18 closed periods on purpose. Spanning the whole
-  // exercise would mean a live subscription to every return ever filed — by
-  // 2029 that is thousands of documents read on every visit to this page, and
-  // Firestore bills per document. Eighteen months is more history than anyone
-  // reads off a bar chart.
+  /*
+   * Remittance is collated across whole periods, so it is scoped to periods
+   * rather than to the Sunday range picker — and to as few periods as the
+   * screen actually needs.
+   *
+   * The verdict tile wants only the latest period and the one before it, to
+   * show a change. The bar chart wants history. Subscribing to the full history
+   * either way was costing roughly 2,800 document reads on every visit by the
+   * end of the exercise, which on the free plan is about a dozen dashboard
+   * loads a day before reads start failing. Three periods by default, eighteen
+   * only while the remittance chart is on screen.
+   */
+  const periodsWanted = view === 'remittance' ? 18 : 3
+
   const remittanceRange = useMemo(() => {
     const closed = closedPeriods()
     if (closed.length === 0) return null
-    const window = closed.slice(-18)
+    const window = closed.slice(-periodsWanted)
     return { from: window[0].opensOn, to: window[window.length - 1].closesOn }
-  }, [])
+  }, [periodsWanted])
 
   const { records: remittanceRecords } = useAttendance(remittanceRange)
   const { contacts } = useParishContacts()
 
   const remittance = useMemo(() => {
-    const closed = closedPeriods().slice(-18)
+    const closed = closedPeriods().slice(-periodsWanted)
     if (closed.length === 0) return []
     return totalsByRemittance(remittanceRecords, closed)
-  }, [remittanceRecords])
+  }, [remittanceRecords, periodsWanted])
 
   // The call list reads the whole parish list, not just those with returns —
   // a parish that has never filed is exactly the one worth chasing.
@@ -206,22 +212,31 @@ export default function Dashboard() {
 
       {loading ? (
         <div className="space-y-6"><SkeletonTiles /><SkeletonChart className="h-80" /></div>
-      ) : records.length === 0 ? (
-        <Alert tone="info" title="No returns in this range yet">
-          Once parishes start submitting on{' '}
-          <Link to="/submit" className="font-medium underline">
-            the attendance form
-          </Link>
-          , the charts fill in automatically.
-        </Alert>
       ) : (
         <>
-          {/* Answer, then action, then evidence. The charts below are for
-              whoever wants to check the working; most readers need these three. */}
+          {/*
+            Answer, then action, then evidence.
+
+            The verdict and the call list render even with no returns in range,
+            which is exactly when they matter most: at the start of a season the
+            parishes that are unconfirmed or have never filed are the whole job,
+            and hiding them behind "no returns yet" would leave an admin looking
+            at an empty page with nothing to do about it.
+          */}
           <DashboardVerdict stats={stats} remittance={remittance} />
 
           <AttentionList items={attention} contacts={contacts} />
 
+          {records.length === 0 ? (
+            <Alert tone="info" title="No returns in this range yet">
+              Once parishes start submitting on{' '}
+              <Link to="/submit" className="font-medium underline">
+                the attendance form
+              </Link>
+              , the charts fill in automatically.
+            </Alert>
+          ) : (
+            <>
           <ParishSparkGrid parishes={active} growth={growth} series={parishSeriesMap} />
 
           {view === 'sundays' ? (
@@ -510,6 +525,8 @@ export default function Dashboard() {
                 </>
               )}
             </section>
+          )}
+            </>
           )}
         </>
       )}

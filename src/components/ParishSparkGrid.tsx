@@ -5,9 +5,9 @@ import { verdictFor, type ParishGrowth } from '../lib/analytics'
 import { CHART } from '../lib/chartTheme'
 import type { Parish } from '../types'
 
-type Filter = 'all' | 'down' | 'flat' | 'up' | 'none'
+type Filter = 'all' | 'down' | 'flat' | 'up' | 'new' | 'none'
 
-type Direction = 'up' | 'down' | 'flat' | 'none'
+type Direction = 'up' | 'down' | 'flat' | 'new' | 'none'
 
 interface Cell {
   parish: Parish
@@ -21,6 +21,7 @@ const COLOR: Record<Direction, string> = {
   up: CHART.diverging.up,
   down: CHART.diverging.down,
   flat: CHART.single,
+  new: '#8B96BD',
   none: '#8B96BD',
 }
 
@@ -29,6 +30,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'down', label: 'Declining' },
   { key: 'flat', label: 'Steady' },
   { key: 'up', label: 'Growing' },
+  { key: 'new', label: 'Too new' },
   { key: 'none', label: 'Not reporting' },
 ]
 
@@ -62,15 +64,20 @@ export default function ParishSparkGrid({
       const g = byId.get(parish.id)
       const pct = g?.changePct ?? null
 
+      // A parish with a single return has no trend at all. Folding it into
+      // "steady" quietly padded the steady count with parishes that had simply
+      // just joined — and with 72 coming on stream, that was most of the grid.
       const verdict = verdictFor(pct)
       const direction: Direction =
         values.length === 0
           ? 'none'
-          : verdict === 'growing'
-            ? 'up'
-            : verdict === 'declining'
-              ? 'down'
-              : 'flat'
+          : verdict === 'unknown'
+            ? 'new'
+            : verdict === 'growing'
+              ? 'up'
+              : verdict === 'declining'
+                ? 'down'
+                : 'flat'
 
       return {
         parish,
@@ -83,14 +90,14 @@ export default function ParishSparkGrid({
   }, [parishes, growth, series])
 
   const counts = useMemo(() => {
-    const c: Record<Direction, number> = { up: 0, down: 0, flat: 0, none: 0 }
+    const c: Record<Direction, number> = { up: 0, down: 0, flat: 0, new: 0, none: 0 }
     for (const cell of cells) c[cell.direction] += 1
     return c
   }, [cells])
 
   const shown = useMemo(() => {
     // Trouble first, then the steepest falls within it.
-    const order: Record<Direction, number> = { down: 0, none: 1, flat: 2, up: 3 }
+    const order: Record<Direction, number> = { down: 0, none: 1, new: 2, flat: 3, up: 4 }
     return cells
       .filter((c) => filter === 'all' || c.direction === filter)
       .sort(
@@ -150,9 +157,11 @@ export default function ParishSparkGrid({
                     className="shrink-0 text-xs font-bold tabular-nums"
                     style={{ color: COLOR[cell.direction] }}
                   >
-                    {cell.pct === null
-                      ? '—'
-                      : `${cell.pct > 0 ? '+' : ''}${cell.pct.toFixed(0)}%`}
+                    {cell.pct !== null
+                      ? `${cell.pct > 0 ? '+' : ''}${cell.pct.toFixed(0)}%`
+                      : cell.direction === 'new'
+                        ? 'new'
+                        : '—'}
                   </span>
                 </div>
 

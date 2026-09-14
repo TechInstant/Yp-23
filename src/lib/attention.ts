@@ -1,6 +1,6 @@
 import type { AttendanceRecord, Parish } from '../types'
 import { STEADY_BAND_PCT } from './analytics'
-import { allSundays, todayISO } from './sundays'
+import { allSundays, SEASON_START, todayISO, type DateRange } from './sundays'
 
 /**
  * The parishes worth ringing this week.
@@ -20,6 +20,7 @@ export type AttentionKind =
   | 'stopped-reporting'
   | 'falling-streak'
   | 'steep-drop'
+  | 'awaiting-approval'
 
 export interface AttentionItem {
   parishId: string
@@ -58,6 +59,8 @@ function mean(values: number[]): number {
 export function attentionList(
   records: AttendanceRecord[],
   parishes: Parish[],
+  /** The window the records were read over. Every claim is scoped to it. */
+  range: DateRange,
   today = todayISO(),
 ): AttentionItem[] {
   const byParish = new Map<string, AttendanceRecord[]>()
@@ -67,15 +70,40 @@ export function attentionList(
     else byParish.set(r.parishId, [r])
   }
 
-  // The Sundays that have actually been and gone. A parish cannot be late for
-  // a Sunday that has not happened, and before the exercise starts nobody is.
-  const elapsed = allSundays().filter((d) => d <= today)
+  /*
+   * Only Sundays inside the window the records came from.
+   *
+   * Counting every Sunday of the season while reading only the selected range
+   * made a parish that filed weeks 1-4 and then stopped appear as "Never
+   * reported" the moment an admin clicked "Last 8 Sundays" — the wrong label,
+   * the wrong rank, and a figure that contradicted the parish's own page.
+   */
+  const elapsed = allSundays().filter((d) => d <= today && d >= range.from && d <= range.to)
+
+  // Whether the window reaches back to the start, which decides whether "no
+  // returns here" honestly means "never".
+  const fromSeasonStart = range.from <= SEASON_START
   const silenceCutoff = elapsed.length > SILENT_SUNDAYS ? elapsed[elapsed.length - SILENT_SUNDAYS] : null
 
   const out: AttentionItem[] = []
 
   for (const parish of parishes) {
     if (parish.status === 'archived') continue
+
+    // A parish still awaiting approval is desk work for an admin, not a phone
+    // call to a pastor, so it is named for what it needs and ranked below the
+    // parishes somebody should actually be ringing.
+    if (parish.status === 'pending') {
+      out.push({
+        parishId: parish.id,
+        parishName: parish.name,
+        kind: 'awaiting-approval',
+        label: 'Awaiting approval',
+        reason: 'Registered but not yet approved, so it cannot appear on the attendance form.',
+        rank: 5,
+      })
+      continue
+    }
 
     // Cannot file at all until somebody puts their name to it.
     if (!parish.pastorName.trim()) {
@@ -101,8 +129,14 @@ export function attentionList(
           parishId: parish.id,
           parishName: parish.name,
           kind: 'never-reported',
-          label: 'Never reported',
-          reason: `Confirmed, but has not filed a return in ${elapsed.length} Sunday${elapsed.length === 1 ? '' : 's'}.`,
+          // "Never" is only true when the window reaches the start of the
+          // exercise. On a narrower range this parish may simply have filed
+          // before the range began, and saying "never" would send an admin
+          // chasing a church that is reporting perfectly well.
+          label: fromSeasonStart ? 'Never reported' : 'None in this range',
+          reason: fromSeasonStart
+            ? `Confirmed, but has never filed a return in ${elapsed.length} Sunday${elapsed.length === 1 ? '' : 's'}.`
+            : `No return in the ${elapsed.length} Sunday${elapsed.length === 1 ? '' : 's'} shown. Widen the range to see when this parish last filed.`,
           rank: 1,
         })
       }

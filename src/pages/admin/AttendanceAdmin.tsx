@@ -8,6 +8,7 @@ import { useAttendance } from '../../hooks/useAttendance'
 import { useParishes } from '../../hooks/useParishes'
 import { downloadCsv, parseCsv, toCsv } from '../../lib/csv'
 import { COLLECTIONS, db } from '../../lib/firebase'
+import { normaliseParishName } from '../../lib/parishName'
 import {
   formatSundayLong,
   isSelectableSunday,
@@ -104,19 +105,39 @@ export default function AttendanceAdmin() {
 
     try {
       const rows = parseCsv(await file.text())
-      const byName = new Map(active.map((p) => [p.name.trim().toUpperCase(), p]))
+      /*
+       * Names are matched loosely, and ambiguity is refused rather than guessed.
+       *
+       * A plain Map keyed on the exact name silently kept the last of any two
+       * parishes sharing one — so a backfill row could land on the wrong
+       * parish's record with no warning at all. Matching the way a person reads
+       * a name also lets "COMFORTER PARISH" in a sheet find "COMFORTER", while
+       * a genuinely ambiguous name is reported instead of picked at random.
+       */
+      const byName = new Map<string, Parish[]>()
+      for (const p of active) {
+        const key = normaliseParishName(p.name)
+        const bucket = byName.get(key)
+        if (bucket) bucket.push(p)
+        else byName.set(key, [p])
+      }
       const valid: { parish: Parish; date: string; count: number; note: string }[] = []
       const rejected: string[] = []
 
       for (const row of rows) {
-        const parish = byName.get((row.parishName ?? '').trim().toUpperCase())
+        const matches = byName.get(normaliseParishName(row.parishName ?? '')) ?? []
+        const parish = matches.length === 1 ? matches[0] : undefined
         const date = (row.date ?? '').trim()
         const raw = (row.attendance ?? '').trim()
         // Number('') is 0, so a blank cell would import as a genuine zero
         // attendance rather than being rejected. Check the text, not the number.
         const count = raw === '' ? Number.NaN : Number(raw)
 
-        if (!parish) rejected.push(`${row.parishName || '(blank)'} — no such active parish`)
+        if (matches.length > 1)
+          rejected.push(
+            `${row.parishName} — matches ${matches.length} parishes, so it is not clear which one. Resolve the duplicate under Parishes first.`,
+          )
+        else if (!parish) rejected.push(`${row.parishName || '(blank)'} — no such active parish`)
         else if (!isTrackedSunday(date))
           rejected.push(`${parish.name} — "${date}" is not a Sunday in the tracking window`)
         else if (raw === '')

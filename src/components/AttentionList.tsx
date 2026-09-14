@@ -17,6 +17,7 @@ const TONE: Record<AttentionItem['kind'], { stripe: string; chip: string }> = {
   'stopped-reporting': { stripe: 'bg-[#C0392B]', chip: 'bg-red-100 text-red-800' },
   'falling-streak': { stripe: 'bg-[#C0392B]', chip: 'bg-red-100 text-red-800' },
   'steep-drop': { stripe: 'bg-[#C0392B]', chip: 'bg-red-100 text-red-800' },
+  'awaiting-approval': { stripe: 'bg-navy-300', chip: 'bg-navy-100 text-navy-700' },
 }
 
 export default function AttentionList({

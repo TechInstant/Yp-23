@@ -24,6 +24,7 @@ import { attentionList, seriesByParish } from '../../lib/attention'
 import { useAttendance } from '../../hooks/useAttendance'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { useParishes } from '../../hooks/useParishes'
+import { useToday } from '../../hooks/useToday'
 import {
   headline,
   missingReturns,
@@ -37,6 +38,7 @@ import { AXIS_TICK, CHART, TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { downloadCsv, toCsv } from '../../lib/csv'
 import { closedPeriods, formatPeriodRange, remittancePeriods } from '../../lib/remittance'
 import {
+  allSundays,
   formatAxis,
   formatSunday,
   formatSundayLong,
@@ -50,15 +52,18 @@ type View = 'sundays' | 'remittance'
 export default function Dashboard() {
   const [view, setView] = useState<View>('sundays')
   const [preset, setPreset] = useState<RangePresetKey>('last26')
-  const range = useMemo(() => resolveRange(preset), [preset])
+  const today = useToday()
+  const range = useMemo(() => resolveRange(preset, today), [preset, today])
 
   const narrow = useIsNarrow()
   const { parishes, active, loading: parishesLoading } = useParishes()
   const { records, loading: recordsLoading, error } = useAttendance(range)
 
+  const activeIds = useMemo(() => new Set(active.map((p) => p.id)), [active])
+
   const series = useMemo(
-    () => withRollingAverage(totalsBySunday(records, range)),
-    [records, range],
+    () => withRollingAverage(totalsBySunday(records, range, activeIds)),
+    [records, range, activeIds],
   )
   const growth = useMemo(() => parishGrowth(records, active), [records, active])
   const stats = useMemo(() => headline(records, parishes, growth), [records, parishes, growth])
@@ -84,7 +89,7 @@ export default function Dashboard() {
     return { from: window[0].opensOn, to: window[window.length - 1].closesOn }
   }, [periodsWanted])
 
-  const { records: remittanceRecords } = useAttendance(remittanceRange)
+  const { records: remittanceRecords, loading: remittanceLoading } = useAttendance(remittanceRange)
   const { contacts } = useParishContacts()
 
   const remittance = useMemo(() => {
@@ -95,7 +100,10 @@ export default function Dashboard() {
 
   // The call list reads the whole parish list, not just those with returns —
   // a parish that has never filed is exactly the one worth chasing.
-  const attention = useMemo(() => attentionList(records, parishes), [records, parishes])
+  const attention = useMemo(
+    () => attentionList(records, parishes, range, today),
+    [records, parishes, range, today],
+  )
   const parishSeriesMap = useMemo(() => seriesByParish(records), [records])
 
   const ranked = useMemo(
@@ -112,9 +120,23 @@ export default function Dashboard() {
     return [...ranked.slice(0, 7), ...ranked.slice(-7)]
   }, [ranked])
 
+  /*
+   * The Sunday "outstanding returns" is asked about: the most recent tracked
+   * Sunday that has actually happened inside the range.
+   *
+   * Anchoring it to the latest *reported* Sunday meant that at 10am on a Sunday,
+   * before a single form had come in, the panel quietly reported on the week
+   * before and declared a full house — on the one morning of the week the
+   * province is actually chasing returns.
+   */
+  const focusSunday = useMemo(() => {
+    const elapsed = allSundays().filter((d) => d >= range.from && d <= range.to && d <= today)
+    return elapsed.length > 0 ? elapsed[elapsed.length - 1] : null
+  }, [range, today])
+
   const outstanding = useMemo(
-    () => (stats.latestSunday ? missingReturns(records, parishes, stats.latestSunday) : []),
-    [records, parishes, stats.latestSunday],
+    () => (focusSunday ? missingReturns(records, parishes, focusSunday) : []),
+    [records, parishes, focusSunday],
   )
 
   const loading = parishesLoading || recordsLoading
@@ -223,7 +245,12 @@ export default function Dashboard() {
             and hiding them behind "no returns yet" would leave an admin looking
             at an empty page with nothing to do about it.
           */}
-          <DashboardVerdict stats={stats} remittance={remittance} />
+          <DashboardVerdict
+            stats={stats}
+            remittance={remittance}
+            remittanceLoading={remittanceLoading}
+            focusSunday={focusSunday}
+          />
 
           <AttentionList items={attention} contacts={contacts} />
 
@@ -351,7 +378,7 @@ export default function Dashboard() {
                         tickLine={false}
                         axisLine={false}
                         allowDecimals={false}
-                        domain={[0, stats.activeParishes]}
+                        domain={[0, Math.max(stats.activeParishes, 1)]}
                         width={44}
                       />
                       <Tooltip
@@ -379,6 +406,12 @@ export default function Dashboard() {
                 </div>
               </section>
             </>
+          ) : remittanceLoading ? (
+            // Switching to this view widens the subscription from 3 periods to
+            // 18, and the extra 15 arrive empty for a frame. Without this the
+            // chart paints a row of zero-height bars and a -100% column before
+            // the real figures land, which reads as the province collapsing.
+            <SkeletonChart className="h-72" />
           ) : (
             <RemittanceSection rows={remittance} narrow={narrow} />
           )}
@@ -485,10 +518,10 @@ export default function Dashboard() {
             <Standings rows={growth} />
           </section>
 
-          {stats.latestSunday && (
+          {focusSunday && (
             <section className="card p-5 sm:p-6">
               <h2 className="text-lg font-semibold text-navy-900">
-                Outstanding returns — {formatSundayLong(stats.latestSunday)}
+                Outstanding returns — {formatSundayLong(focusSunday)}
               </h2>
               {outstanding.length === 0 ? (
                 <p className="mt-3 text-sm text-emerald-700">

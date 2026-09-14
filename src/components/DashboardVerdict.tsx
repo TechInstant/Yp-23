@@ -17,12 +17,23 @@ import { formatSunday, formatSundayLong } from '../lib/sundays'
 export default function DashboardVerdict({
   stats,
   remittance,
+  remittanceLoading = false,
+  focusSunday = null,
 }: {
   stats: Headline
   remittance: RemittanceTotals[]
+  /** True while the remittance subscription is widening, so "—" is not read as nil. */
+  remittanceLoading?: boolean
+  /** The most recent Sunday that has actually happened, reported or not. */
+  focusSunday?: string | null
 }) {
   const pct = stats.weekOnWeekPct
   const verdict = verdictFor(pct)
+
+  // On a Sunday morning the latest figures on record are last week's. Saying so
+  // out loud is the difference between a dashboard that is a week stale and one
+  // that is honest about waiting.
+  const awaiting = focusSunday !== null && focusSunday !== stats.latestSunday ? focusSunday : null
 
   const accent =
     verdict === 'growing'
@@ -54,7 +65,7 @@ export default function DashboardVerdict({
         ) : (
           <>
             Attendance is <span style={{ color: accent }}>{verdictWord}</span>.{' '}
-            {stats.latestTotal.toLocaleString()} people last Sunday
+            {stats.latestTotal.toLocaleString()} people on {formatSunday(stats.latestSunday)}
             {pct === null ? (
               '.'
             ) : (
@@ -66,9 +77,15 @@ export default function DashboardVerdict({
         )}
       </p>
 
+      {awaiting && (
+        <p className="mt-2 text-sm font-medium text-gold-700">
+          Nothing filed yet for {formatSundayLong(awaiting)}.
+        </p>
+      )}
+
       <dl className="mt-5 grid gap-4 border-t border-navy-100 pt-4 sm:grid-cols-2 xl:grid-cols-4">
         <Figure
-          label="Last Sunday"
+          label="Latest Sunday filed"
           value={stats.latestTotal.toLocaleString()}
           delta={pct}
           note={
@@ -77,12 +94,17 @@ export default function DashboardVerdict({
         />
         <Figure
           label={lastReported ? `Remittance, ${lastReported.shortLabel}` : 'Remittance'}
-          value={lastReported ? lastReported.total.toLocaleString() : '—'}
-          delta={lastReported?.changePct ?? null}
+          value={remittanceLoading ? '…' : lastReported ? lastReported.total.toLocaleString() : '—'}
+          delta={remittanceLoading ? null : (lastReported?.changePct ?? null)}
           note={
-            lastReported
-              ? `${lastReported.sundays} Sundays${lastReported.partial ? ', part period' : ''}`
-              : 'no period closed yet'
+            // "No period closed yet" while the read is still in flight is a
+            // claim, not a loading state, and it is the wrong one on any month
+            // after the first.
+            remittanceLoading
+              ? 'loading'
+              : lastReported
+                ? `${lastReported.sundays} Sundays${lastReported.partial ? ', part period' : ''}`
+                : 'no period closed yet'
           }
         />
         <Figure
@@ -90,7 +112,9 @@ export default function DashboardVerdict({
           value={`${stats.reportingParishes}/${stats.activeParishes}`}
           note={
             stats.activeParishes - stats.reportingParishes > 0
-              ? `${stats.activeParishes - stats.reportingParishes} yet to file`
+              ? `${stats.activeParishes - stats.reportingParishes} yet to file${
+                  stats.latestSunday ? ` for ${formatSunday(stats.latestSunday)}` : ''
+                }`
               : 'every parish filed'
           }
         />

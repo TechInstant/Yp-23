@@ -4,16 +4,21 @@ import { Alert, EmptyState, SkeletonList, StatTile } from '../../components/ui'
 import { useAttendance } from '../../hooks/useAttendance'
 import { useParishContacts } from '../../hooks/useParishContacts'
 import { useParishes } from '../../hooks/useParishes'
+import { useToday } from '../../hooks/useToday'
 import { downloadCsv, toCsv } from '../../lib/csv'
 import { whatsappNumber } from '../../lib/phone'
 import { currentReportingSunday, formatSunday, formatSundayLong, resolveRange } from '../../lib/sundays'
+
+/** The window this page reads. Every "last reported" claim is scoped to it. */
+const WINDOW_SUNDAYS = 8
 
 export default function Pastors() {
   const { parishes, active, loading } = useParishes()
   const { phones, contacts, loading: contactsLoading } = useParishContacts()
 
-  const sunday = currentReportingSunday()
-  const range = useMemo(() => resolveRange('last8'), [])
+  const today = useToday()
+  const sunday = currentReportingSunday(today)
+  const range = useMemo(() => resolveRange('last8', today), [today])
   const { records } = useAttendance(range)
 
   const [search, setSearch] = useState('')
@@ -74,7 +79,7 @@ export default function Pastors() {
           { key: 'pastor', header: 'Pastor' },
           { key: 'phone', header: 'Phone' },
           { key: 'reportedThisSunday', header: 'Reported this Sunday' },
-          { key: 'lastReported', header: 'Last reported' },
+          { key: 'lastReported', header: `Last reported (within ${WINDOW_SUNDAYS} Sundays)` },
         ],
       ),
     )
@@ -177,8 +182,17 @@ export default function Pastors() {
                     >
                       {row.reported ? 'Reported' : 'Not yet'}
                     </span>
+                    {/*
+                      This page only reads the last 8 Sundays, so "never" is a
+                      claim it cannot make — a parish that filed faithfully all
+                      season and then stopped two months ago was being called a
+                      parish that had never reported at all. The parish record
+                      has the full history.
+                    */}
                     <span className="text-xs text-navy-500">
-                      {row.lastSeen ? `last ${formatSunday(row.lastSeen)}` : 'never reported'}
+                      {row.lastSeen
+                        ? `last ${formatSunday(row.lastSeen)}`
+                        : `none in ${WINDOW_SUNDAYS} Sundays`}
                     </span>
                   </div>
                 </div>

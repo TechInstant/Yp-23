@@ -1,8 +1,22 @@
 /** Minimal CSV helpers — no dependency, handles quotes, commas and newlines. */
 
+/** Characters a spreadsheet reads as "this cell is a formula". */
+const FORMULA_START = /^[=+\-@\t\r]/
+
+/** A plain number, which must stay a number rather than be quoted as text. */
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
+
 function escapeCell(value: unknown): string {
   const s = value === null || value === undefined ? '' : String(value)
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+
+  // Excel and Sheets execute any cell opening with =, +, - or @. Parish and
+  // pastor names come straight off a public form, so a name typed as
+  // =HYPERLINK("http://…","Click") would run the moment an admin opened the
+  // export. A leading apostrophe is the spreadsheet's own "treat as text"
+  // marker; negative numbers are exempt so the change columns still add up.
+  const safe = FORMULA_START.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s
+
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 export function toCsv<T>(

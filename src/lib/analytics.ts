@@ -4,7 +4,15 @@ import { allSundays, type DateRange } from './sundays'
 
 export interface PointTotals {
   date: string
-  total: number
+  /**
+   * Everyone counted that Sunday, or null when nobody filed.
+   *
+   * Null rather than zero, because a Sunday with no returns is missing data
+   * rather than an empty province. Drawn as zero it put the province-wide chart
+   * on the floor for every Sunday still to come, so a season three weeks old
+   * showed a collapse that had not happened.
+   */
+  total: number | null
   /** How many parishes actually returned a figure that Sunday. */
   reporting: number
 }
@@ -17,18 +25,29 @@ export function inRange(records: AttendanceRecord[], range: DateRange): Attendan
  * One row per Sunday in the range, including Sundays nobody reported — a gap in
  * the line is itself the signal the province wants to see.
  */
-export function totalsBySunday(records: AttendanceRecord[], range: DateRange): PointTotals[] {
+export function totalsBySunday(
+  records: AttendanceRecord[],
+  range: DateRange,
+  /**
+   * The parishes `reporting` is counted against — the active list.
+   *
+   * A parish archived mid-season still has its earlier returns on file, and
+   * counting them pushed the "returns received" bar above the active-parishes
+   * line it is drawn against: 42 of 41, a bar taller than its own axis.
+   */
+  countedParishIds?: Set<string>,
+): PointTotals[] {
   const buckets = new Map<string, PointTotals>()
   for (const date of allSundays()) {
     if (date >= range.from && date <= range.to) {
-      buckets.set(date, { date, total: 0, reporting: 0 })
+      buckets.set(date, { date, total: null, reporting: 0 })
     }
   }
   for (const r of records) {
     const b = buckets.get(r.date)
     if (!b) continue
-    b.total += r.attendance
-    b.reporting += 1
+    b.total = (b.total ?? 0) + r.attendance
+    if (!countedParishIds || countedParishIds.has(r.parishId)) b.reporting += 1
   }
   return [...buckets.values()]
 }
@@ -55,13 +74,13 @@ export interface PointWithAverage extends PointTotals {
 export function withRollingAverage(points: PointTotals[], window = 4): PointWithAverage[] {
   const reported: number[] = []
   return points.map((p) => {
-    if (p.reporting > 0) {
+    if (p.total !== null) {
       reported.push(p.total)
       if (reported.length > window) reported.shift()
     }
     return {
       ...p,
-      perParish: p.reporting > 0 ? Math.round(p.total / p.reporting) : 0,
+      perParish: p.total !== null && p.reporting > 0 ? Math.round(p.total / p.reporting) : 0,
       rollingAverage:
         reported.length > 0
           ? Math.round(reported.reduce((s, v) => s + v, 0) / reported.length)

@@ -16,7 +16,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useParishContacts } from '../../hooks/useParishContacts'
 import { useParishes } from '../../hooks/useParishes'
 import { downloadCsv, parseCsv, toCsv } from '../../lib/csv'
-import { duplicateGroups } from '../../lib/parishName'
+import { duplicateGroups, findNameClash, normaliseParishName } from '../../lib/parishName'
 import { COLLECTIONS, db } from '../../lib/firebase'
 import { whatsappNumber } from '../../lib/phone'
 import type { Parish, ParishStatus } from '../../types'
@@ -110,6 +110,18 @@ export default function ParishesAdmin() {
     event.preventDefault()
     if (draft.name.trim().length < 2) {
       setMessage({ tone: 'error', text: 'The parish name is required.' })
+      return
+    }
+
+    // Editing updates the record in place, so it cannot duplicate by itself —
+    // but renaming one parish into another's name makes the same mess the
+    // registration form now refuses. ignoreId lets a parish keep its own name.
+    const clash = findNameClash(draft.name, parishes, editing?.id)
+    if (clash) {
+      setMessage({
+        tone: 'error',
+        text: `That is the same name as ${clash.name}, which is already in the directory. Two records for one church means one of them never files.`,
+      })
       return
     }
 
@@ -223,8 +235,8 @@ export default function ParishesAdmin() {
   }
 
   async function loadDirectory() {
-    const known = new Set(parishes.map((p) => p.name.trim().toUpperCase()))
-    const missing = flattenDirectory().filter((p) => !known.has(p.name.toUpperCase()))
+    const known = new Set(parishes.map((p) => normaliseParishName(p.name)))
+    const missing = flattenDirectory().filter((p) => !known.has(normaliseParishName(p.name)))
 
     if (missing.length === 0) {
       setMessage({
@@ -330,8 +342,10 @@ export default function ParishesAdmin() {
 
     try {
       const rows = parseCsv(await file.text())
-      const known = new Set(parishes.map((p) => p.name.trim().toUpperCase()))
-      const toAdd = rows.filter((r) => r.name?.trim() && !known.has(r.name.trim().toUpperCase()))
+      const known = new Set(parishes.map((p) => normaliseParishName(p.name)))
+      const toAdd = rows.filter(
+        (r) => r.name?.trim() && !known.has(normaliseParishName(r.name)),
+      )
       const skipped = rows.length - toAdd.length
 
       if (toAdd.length === 0) {

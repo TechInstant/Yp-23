@@ -17,8 +17,9 @@ import type { Parish } from '../types'
  * A super admin can instead hand that one Sunday back to them, so the return
  * still arrives from the parish itself with the pastor's own name against it.
  *
- * Deliberately narrow: one parish, one Sunday, per grant. There is no
- * "re-open for everyone", because that would quietly undo the rule.
+ * Deliberately narrow: one parish, one Sunday, per grant. Re-opening a Sunday
+ * for everyone is a separate, visible switch (OpenSundayForAll) rather than a
+ * bulk mode of this form, so it cannot be done by accident.
  */
 export default function SubmissionExceptions({ parishes }: { parishes: Parish[] }) {
   const { user, isSuperAdmin } = useAuth()

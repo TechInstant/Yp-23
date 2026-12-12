@@ -4,6 +4,7 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { useToast } from '../components/Toast'
 import { Alert, Field, SkeletonForm } from '../components/ui'
 import { useParishes } from '../hooks/useParishes'
+import { useOpenSundays } from '../hooks/useOpenSundays'
 import { useSubmissionExceptions } from '../hooks/useSubmissionExceptions'
 import { useSubmissionSettings } from '../hooks/useSubmissionSettings'
 import { celebrate } from '../lib/celebrate'
@@ -52,6 +53,7 @@ export default function SubmitAttendance() {
   const openToday = isSubmissionDay()
   const nextSunday = nextSubmissionSunday()
   const { exceptions } = useSubmissionExceptions()
+  const { openSundays } = useOpenSundays()
   const { closesAtUtcMinutes } = useSubmissionSettings()
 
   // Re-checked on a timer so a form left open through the deadline closes
@@ -67,12 +69,16 @@ export default function SubmitAttendance() {
   const beforeCutoff = isWithinCutoff(closesAtUtcMinutes, now)
 
   // Sundays this parish may file for: today if it is one, plus any the
-  // province has re-opened for them specifically.
+  // province has re-opened for every parish or for them specifically.
   const allowedDates = useMemo(() => {
-    const granted = exceptions.filter((e) => e.parishId === parishId).map((e) => e.date)
+    const granted = [
+      ...openSundays.map((s) => s.date),
+      ...exceptions.filter((e) => e.parishId === parishId).map((e) => e.date),
+    ]
     const all = openToday ? [todayISO(), ...granted] : granted
     return [...new Set(all)].sort().reverse()
-  }, [exceptions, parishId, openToday])
+  }, [openSundays, exceptions, parishId, openToday])
+  const hasReopened = allowedDates.some((d) => d !== todayISO())
 
   const canSubmit = allowedDates.length > 0 && beforeCutoff
   const parish = active.find((p) => p.id === parishId) ?? null
@@ -395,7 +401,7 @@ export default function SubmitAttendance() {
           <Field
             label="Sunday"
             hint={
-              allowedDates.length > 1
+              hasReopened
                 ? 'The province has re-opened an earlier Sunday for you.'
                 : 'Returns are filed on the day of the service.'
             }

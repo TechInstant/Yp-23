@@ -1,4 +1,5 @@
 import { Alert, SkeletonForm } from '../../components/ui'
+import OpenSundayForAll from '../../components/OpenSundayForAll'
 import SubmissionCutoff from '../../components/SubmissionCutoff'
 import SubmissionExceptions from '../../components/SubmissionExceptions'
 import { useAuth } from '../../context/AuthContext'
@@ -8,10 +9,11 @@ import { minutesToLabel, NO_CUTOFF, utcToWatMinutes } from '../../lib/submission
 import { formatSundayLong, SEASON_START } from '../../lib/sundays'
 
 /**
- * The two controls over when a parish may file, on one screen.
+ * The controls over when a parish may file, on one screen.
  *
- * They belong together: the cut-off sets the rule for everybody, and an
- * exception bends it for one parish on one Sunday. Buried at the bottom of the
+ * They belong together: the cut-off sets the rule for everybody, an open
+ * Sunday bends it for every parish at once, and an exception bends it for one
+ * parish on one Sunday. Buried at the bottom of the
  * attendance list they were easy to miss, and the exception in particular is
  * needed in a hurry, on the day, when a pastor rings to say they could not file.
  */
@@ -23,7 +25,7 @@ export default function SubmissionControl() {
   if (!isSuperAdmin) {
     return (
       <Alert tone="info" title="Super admins only">
-        Only a super admin can change the submission cut-off or re-open a Sunday for a parish.
+        Only a super admin can change the submission cut-off or re-open a Sunday.
       </Alert>
     )
   }
@@ -56,6 +58,8 @@ export default function SubmissionControl() {
       </Alert>
 
       <SubmissionCutoff />
+
+      <OpenSundayForAll />
 
       <SubmissionExceptions parishes={active} />
     </div>

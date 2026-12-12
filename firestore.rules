@@ -418,6 +418,24 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // A past Sunday re-opened for every parish at once. The document id is the
+    // date itself, so one exists() on the return's date is all the attendance
+    // rule needs, and deleting the document closes the Sunday again.
+    match /openSundays/{date} {
+      allow read: if true;
+
+      allow create: if isSuperAdmin()
+                    && date == incoming().date
+                    && incoming().keys().hasOnly(['date', 'reason', 'openedBy', 'createdAt'])
+                    && isTrackedSunday(incoming().date)
+                    && incoming().reason is string
+                    && incoming().reason.size() <= 200
+                    && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isSuperAdmin();
+    }
+
     match /attendance/{recordId} {
       // Aggregate attendance figures are not sensitive, and parishes should be
       // able to see the province-wide chart.
@@ -446,9 +464,11 @@ service cloud.firestore {
                       && filedByPastorOnRecord(incoming().parishId, incoming().pastorName)
                       && isTrackedSunday(incoming().date)
                       // On the Sunday itself — unless a super admin has opened
-                      // that exact Sunday for that exact parish. The exception
-                      // document carries the same id as this record, so it
-                      // cannot unlock a different parish or a different week.
+                      // that exact Sunday for that exact parish, or that Sunday
+                      // for every parish. The exception document carries the
+                      // same id as this record, so it cannot unlock a different
+                      // parish or a different week; an open Sunday is keyed by
+                      // the date alone, so it cannot unlock a different week.
                       //
                       // The weekday test applies only to the ordinary path. An
                       // exception exists precisely so a parish can file a Sunday
@@ -456,6 +476,7 @@ service cloud.firestore {
                       && (
                         (isToday(incoming().date) && isSundayToday())
                         || exists(/databases/$(database)/documents/submissionExceptions/$(recordId))
+                        || exists(/databases/$(database)/documents/openSundays/$(incoming().date))
                       )
                       // Past the province's cut-off, the day is closed. Admins
                       // are exempt, so a late figure can still be recorded.

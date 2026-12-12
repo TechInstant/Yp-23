@@ -169,4 +169,6 @@ export const COLLECTIONS = {
   settings: 'settings',
   /** Doc id is `{parishId}_{date}` — the same id as the return it unlocks. */
   submissionExceptions: 'submissionExceptions',
+  /** Doc id is the date: that Sunday is open to every parish. */
+  openSundays: 'openSundays',
 } as const

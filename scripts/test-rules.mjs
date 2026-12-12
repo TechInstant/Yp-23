@@ -106,7 +106,13 @@ const ADMIN_UID = 'admin-uid'
  * to supply the documents the rule will look at. Timestamps go in as plain
  * RFC3339 strings — anything else silently fails `createdAt == request.time`.
  */
-function world({ pastorName = ON_RECORD, exception = false, admin = false, superAdmin = true } = {}) {
+function world({
+  pastorName = ON_RECORD,
+  exception = false,
+  openForAll = false,
+  admin = false,
+  superAdmin = true,
+} = {}) {
   return [
     {
       function: 'get',
@@ -125,6 +131,8 @@ function world({ pastorName = ON_RECORD, exception = false, admin = false, super
       args: [{ exactValue: `${DB}/submissionExceptions/${PARISH}_${WEEKDAY}` }],
       result: { value: exception },
     },
+    { function: 'exists', args: [{ exactValue: `${DB}/openSundays/${SUNDAY}` }], result: { value: openForAll } },
+    { function: 'exists', args: [{ exactValue: `${DB}/openSundays/${WEEKDAY}` }], result: { value: openForAll } },
     { function: 'exists', args: [{ exactValue: `${DB}/admins/${ADMIN_UID}` }], result: { value: admin } },
     {
       function: 'get',
@@ -134,7 +142,7 @@ function world({ pastorName = ON_RECORD, exception = false, admin = false, super
   ]
 }
 
-function attendance({ pastorName, date = SUNDAY }) {
+function attendance({ pastorName, date = SUNDAY, filedAt }) {
   return {
     parishId: PARISH,
     parishName: 'KINGS PAVILION',
@@ -143,13 +151,15 @@ function attendance({ pastorName, date = SUNDAY }) {
     attendance: 52,
     note: '',
     source: 'parish-form',
-    createdAt: `${date}T12:00:00Z`,
-    updatedAt: `${date}T12:00:00Z`,
+    createdAt: filedAt,
+    updatedAt: filedAt,
   }
 }
 
+/** `filedOn` is the day the request is made; by default the Sunday itself. */
 function submitCase(label, expectation, submitted, opts = {}) {
   const date = opts.date ?? SUNDAY
+  const filedAt = `${opts.filedOn ?? date}T12:00:00Z`
   return {
     label,
     expectation,
@@ -157,10 +167,28 @@ function submitCase(label, expectation, submitted, opts = {}) {
       auth: opts.auth ?? null,
       method: 'create',
       path: `${DB}/attendance/${PARISH}_${date}`,
-      time: `${date}T12:00:00Z`,
-      resource: { data: attendance({ pastorName: submitted, date }) },
+      time: filedAt,
+      resource: { data: attendance({ pastorName: submitted, date, filedAt }) },
     },
     functionMocks: world(opts),
+  }
+}
+
+/** A super admin opening `date` for every parish, done on the Tuesday after. */
+function openSundayCase(label, expectation, opts = {}) {
+  const date = opts.date ?? SUNDAY
+  const filedAt = `${WEEKDAY}T12:00:00Z`
+  return {
+    label,
+    expectation,
+    request: {
+      auth: opts.auth === undefined ? { uid: ADMIN_UID, token: { email: 'admin@example.com' } } : opts.auth,
+      method: 'create',
+      path: `${DB}/openSundays/${opts.id ?? date}`,
+      time: filedAt,
+      resource: { data: { date, reason: '', openedBy: 'admin@example.com', createdAt: filedAt } },
+    },
+    functionMocks: world({ admin: true, ...opts }),
   }
 }
 
@@ -199,6 +227,26 @@ const cases = [
     date: WEEKDAY,
     exception: true,
   }),
+
+  // --- a Sunday re-opened for every parish -----------------------------------
+  submitCase('a missed Sunday stays closed during the week', 'DENY', ON_RECORD, {
+    filedOn: WEEKDAY,
+  }),
+  submitCase('a Sunday opened for every parish can be filed during the week', 'ALLOW', ON_RECORD, {
+    filedOn: WEEKDAY,
+    openForAll: true,
+  }),
+  submitCase('an open Sunday still requires the pastor of record', 'DENY', 'Adedayo Gabriel', {
+    filedOn: WEEKDAY,
+    openForAll: true,
+  }),
+  openSundayCase('a super admin may open a Sunday for every parish', 'ALLOW'),
+  openSundayCase('a plain admin may not open a Sunday for every parish', 'DENY', {
+    superAdmin: false,
+  }),
+  openSundayCase('the public may not open a Sunday', 'DENY', { auth: null, admin: false }),
+  openSundayCase('an open Sunday must be filed under its own date', 'DENY', { id: '2026-09-20' }),
+  openSundayCase('only a tracked Sunday can be opened', 'DENY', { date: '2026-08-30' }),
 
   // --- everything the name lock must not have broken -------------------------
   submitCase('a super admin may back-fill a weekday under any name', 'ALLOW', 'Provincial Office', {

@@ -73,6 +73,19 @@ export interface SubmissionException {
 }
 
 /**
+ * A super admin opening one past Sunday for every parish at once.
+ *
+ * The document id is the date, so the rules check a return against it with one
+ * exists() on the return's own date, and closing it is a single delete.
+ */
+export interface OpenSunday {
+  id: string
+  date: string
+  reason: string
+  openedBy: string
+}
+
+/**
  * A message from the province to the parishes.
  *
  * Visible on every public page between `showFrom` and `showUntil`, then it

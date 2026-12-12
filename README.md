@@ -208,6 +208,14 @@ Both are flagged in `seed/parishes.json` under `notes`:
 | `parishContacts` | **admin** | public create once, admin edit                                      | phone number only                       |
 | `attendance`     | public    | public create, admin edit/delete                                    | one figure per parish per Sunday        |
 | `admins`         | admin     | scripts only                                                        | the access list                         |
+| `submissionExceptions` | public | super admin create/delete                                    | one past Sunday re-opened for one parish (id `{parishId}_{date}`) |
+| `openSundays`    | public    | super admin create/delete                                           | one past Sunday re-opened for every parish (id = the date) |
+
+**Re-opening a Sunday.** Parishes can only file on the Sunday itself. From
+**Admin → Submission control** a super admin can re-open a past Sunday for every
+parish at once (one switch, closed again with **Close it**) or for a single
+parish. The daily cut-off still applies on the day a parish files. Both depend on
+`firestore.rules`, so publish the rules after changing either.
 
 **Phone numbers live in a separate collection** because parish records must be
 publicly readable (the submission form needs the dropdown) and pastors' personal
